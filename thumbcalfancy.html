@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Persistent FBD Thumb Biomechanics</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: #1e293b;
+            --primary: #0ea5e9;
+            --primary-hover: #0284c7;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-yellow: #f59e0b;
+            --grid-line: rgba(255, 255, 255, 0.03);
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            height: 100vh;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .dashboard {
+            display: flex;
+            width: 100%;
+            max-width: 1600px;
+            margin: 0 auto;
+            gap: 20px;
+        }
+
+        .visualizer-panel {
+            flex: 2;
+            background: var(--panel-bg);
+            border-radius: 16px;
+            border: 1px solid #334155;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            overflow: hidden;
+            background-image: 
+                linear-gradient(var(--grid-line) 1px, transparent 1px),
+                linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+            background-size: 30px 30px;
+        }
+
+        .panel-header {
+            padding: 20px;
+            border-bottom: 1px solid #334155;
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: var(--primary);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(30, 41, 59, 0.9);
+            z-index: 10;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .controls-panel {
+            flex: 1;
+            background: var(--panel-bg);
+            border-radius: 16px;
+            border: 1px solid #334155;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            overflow-y: auto;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            z-index: 10;
+        }
+
+        .input-section {
+            background: #0f172a;
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #334155;
+        }
+
+        .input-section h3 {
+            margin: 0 0 10px 0;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .input-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        label {
+            font-size: 0.8rem;
+            margin-bottom: 4px;
+            color: var(--text-muted);
+        }
+
+        input {
+            background-color: #1e293b;
+            border: 1px solid #475569;
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            transition: border-color 0.2s;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+
+        button {
+            background-color: var(--primary);
+            color: #0f172a;
+            border: none;
+            padding: 15px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-top: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        button:hover {
+            background-color: var(--primary-hover);
+        }
+
+        .results-section {
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+            margin-top: 10px;
+        }
+
+        .results-section.visible {
+            opacity: 1;
+        }
+
+        .result-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px dashed #334155;
+            font-size: 0.9rem;
+        }
+
+        .result-row:last-child { border-bottom: none; }
+        .val { font-weight: bold; font-family: monospace; font-size: 1rem;}
+        .val.force { color: var(--accent-red); }
+        .val.moment { color: var(--accent-yellow); }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg-color); }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+<div class="dashboard">
+    <div class="visualizer-panel">
+        <div class="panel-header">
+            <span>Sequential FBD Visualizer</span>
+            <span id="animation-status" style="font-size: 0.8rem; color: var(--text-muted);">Waiting for input...</span>
+        </div>
+        <canvas id="fbdCanvas"></canvas>
+    </div>
+
+    <div class="controls-panel">
+        <h2 style="margin: 0 0 10px 0; color: var(--primary);">Biomechanics Calc</h2>
+        
+        <div class="input-section">
+            <h3>Inner Angles (deg)</h3>
+            <div class="input-grid">
+                <div class="input-group"><label>CMC</label><input type="number" id="a_cmc" value="147"></div>
+                <div class="input-group"><label>MCP</label><input type="number" id="a_mcp" value="170"></div>
+                <div class="input-group"><label>IP</label><input type="number" id="a_ip" value="145"></div>
+            </div>
+        </div>
+
+        <div class="input-section">
+            <h3>Link Lengths (cm)</h3>
+            <div class="input-grid">
+                <div class="input-group"><label>CMC-MCP</label><input type="number" id="l_cmc" value="12.8"></div>
+                <div class="input-group"><label>MCP-IP</label><input type="number" id="l_mcp" value="9.7"></div>
+                <div class="input-group"><label>IP-Tip</label><input type="number" id="l_ip" value="8.1"></div>
+            </div>
+        </div>
+
+        <div class="input-section">
+            <h3>Weights (g) & Load (N)</h3>
+            <div class="input-grid">
+                <div class="input-group"><label>Wt CMC-MCP</label><input type="number" id="w_cmc" value="50"></div>
+                <div class="input-group"><label>Wt MCP-IP</label><input type="number" id="w_mcp" value="30"></div>
+                <div class="input-group"><label>Wt IP-Tip</label><input type="number" id="w_ip" value="20"></div>
+                <div class="input-group"><label>Tip Load Down</label><input type="number" id="f_load" value="5"></div>
+            </div>
+        </div>
+
+        <button onclick="startCalculationAndAnimation()">Generate FBD</button>
+
+        <div class="results-section" id="resultsPanel">
+            <div class="input-section" style="border-color: rgba(239, 68, 68, 0.3);">
+                <h3 style="color: var(--accent-red);">Reaction Forces (N)</h3>
+                <div class="result-row"><span>R_IP:</span> <span class="val force" id="r_ip">0</span></div>
+                <div class="result-row"><span>R_MCP:</span> <span class="val force" id="r_mcp">0</span></div>
+                <div class="result-row"><span>R_CMC:</span> <span class="val force" id="r_cmc">0</span></div>
+            </div>
+            
+            <div class="input-section" style="border-color: rgba(245, 158, 11, 0.3); margin-top: 15px;">
+                <h3 style="color: var(--accent-yellow);">Moments (N·cm)</h3>
+                <div class="result-row"><span>M_IP:</span> <span class="val moment" id="m_ip">0</span></div>
+                <div class="result-row"><span>M_MCP:</span> <span class="val moment" id="m_mcp">0</span></div>
+                <div class="result-row"><span>M_CMC:</span> <span class="val moment" id="m_cmc">0</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('fbdCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    let animTick = 0;
+    const maxTick = 400; 
+    let isAnimating = false;
+    let biomechData = null;
+
+    // Fixed visual lengths for rendering ONLY. Keeps diagram proportions pleasing.
+    const visL = [160, 120, 90]; 
+
+    function resizeCanvas() {
+        const parent = canvas.parentElement;
+        canvas.width = parent.clientWidth;
+        canvas.height = parent.clientHeight; 
+        if(biomechData && !isAnimating) drawScene(maxTick);
+    }
+    window.addEventListener('resize', resizeCanvas);
+
+    function startCalculationAndAnimation() {
+        document.getElementById('animation-status').innerText = "Generating sequential FBD...";
+        document.getElementById('resultsPanel').classList.remove('visible');
+        
+        calculateBiomechanics();
+        
+        animTick = 0;
+        if (!isAnimating) {
+            isAnimating = true;
+            animate();
+        }
+    }
+
+    function calculateBiomechanics() {
+        const getVal = (id) => parseFloat(document.getElementById(id).value);
+        
+        const a1 = getVal('a_cmc'), a2 = getVal('a_mcp'), a3 = getVal('a_ip');
+        const l1 = getVal('l_cmc'), l2 = getVal('l_mcp'), l3 = getVal('l_ip');
+        const w1_g = getVal('w_cmc'), w2_g = getVal('w_mcp'), w3_g = getVal('w_ip');
+        const f_load = getVal('f_load');
+
+        const gravity = 0.00981; 
+        const w1 = w1_g * gravity;
+        const w2 = w2_g * gravity;
+        const w3 = w3_g * gravity;
+
+        const degToRad = Math.PI / 180;
+        const th1_deg = 45 - (180 - a1);
+        const th2_deg = th1_deg - (180 - a2);
+        const th3_deg = th2_deg - (180 - a3);
+        
+        const th1 = th1_deg * degToRad;
+        const th2 = th2_deg * degToRad;
+        const th3 = th3_deg * degToRad;
+
+        const r_ip = f_load + w3;
+        const r_mcp = r_ip + w2;
+        const r_cmc = r_mcp + w1;
+
+        const m_ip = (f_load * l3 * Math.cos(th3)) + (w3 * (l3 / 2) * Math.cos(th3));
+        const m_mcp = m_ip + (r_ip * l2 * Math.cos(th2)) + (w2 * (l2 / 2) * Math.cos(th2));
+        const m_cmc = m_mcp + (r_mcp * l1 * Math.cos(th1)) + (w1 * (l1 / 2) * Math.cos(th1));
+
+        document.getElementById('r_ip').innerText = r_ip.toFixed(3) + " N";
+        document.getElementById('r_mcp').innerText = r_mcp.toFixed(3) + " N";
+        document.getElementById('r_cmc').innerText = r_cmc.toFixed(3) + " N";
+        document.getElementById('m_ip').innerText = m_ip.toFixed(3) + " N·cm";
+        document.getElementById('m_mcp').innerText = m_mcp.toFixed(3) + " N·cm";
+        document.getElementById('m_cmc').innerText = m_cmc.toFixed(3) + " N·cm";
+
+        biomechData = {
+            realLengths: [l1, l2, l3],
+            angles: [th1, th2, th3], 
+            forces: { w1, w2, w3, load: f_load, r_ip, r_mcp, r_cmc },
+            moments: { m_ip, m_mcp, m_cmc }
+        };
+    }
+
+    function animate() {
+        if (!isAnimating) return;
+        
+        animTick += 2; // Animation speed
+        if (animTick >= maxTick) {
+            animTick = maxTick;
+            isAnimating = false;
+            document.getElementById('resultsPanel').classList.add('visible');
+            document.getElementById('animation-status').innerText = "FBD Analysis Complete.";
+        }
+        
+        drawScene(animTick);
+        if (isAnimating) requestAnimationFrame(animate);
+    }
+
+    function easeOutCubic(x) {
+        return 1 - Math.pow(1 - x, 3);
+    }
+
+    function getProgress(tick, start, end) {
+        if (tick <= start) return 0;
+        if (tick >= end) return 1;
+        return easeOutCubic((tick - start) / (end - start));
+    }
+
+    function drawScene(tick) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (!biomechData) return;
+
+        // --- Sequential Timeline ---
+        // 1. Move Tip-IP UP
+        const pL3_move = getProgress(tick, 20, 80);
+        // 2. Fade in Tip-IP Forces
+        const pL3_force = getProgress(tick, 90, 140);
+        
+        // 3. Move MCP-IP UP
+        const pL2_move = getProgress(tick, 150, 210);
+        // 4. Fade in MCP-IP Forces
+        const pL2_force = getProgress(tick, 220, 270);
+        
+        // 5. Fade in CMC-MCP Forces (Base stays grounded)
+        const pL1_force = getProgress(tick, 280, 340);
+
+        const startX = canvas.width * 0.25;
+        const startY = canvas.height * 0.75; 
+        const { angles, forces, moments, realLengths } = biomechData;
+
+        // Calculate visual node positions
+        let x0 = startX, y0 = startY;
+        let x1 = x0 + visL[0] * Math.cos(angles[0]);
+        let y1 = y0 - visL[0] * Math.sin(angles[0]); 
+        
+        let x2 = x1 + visL[1] * Math.cos(angles[1]);
+        let y2 = y1 - visL[1] * Math.sin(angles[1]);
+        
+        let x3 = x2 + visL[2] * Math.cos(angles[2]);
+        let y3 = y2 - visL[2] * Math.sin(angles[2]);
+
+        // Y-axis separation distances
+        const sepLevel1 = -130; 
+        const sepLevel2 = -260; 
+
+        let yOffset1 = 0; 
+        let yOffset2 = sepLevel1 * pL2_move;
+        let yOffset3 = sepLevel2 * pL3_move;
+
+        // --- Draw Links ---
+        drawLink(x0, y0 + yOffset1, x1, y1 + yOffset1, "#475569", "CMC-MCP", realLengths[0]);
+        drawLink(x1, y1 + yOffset2, x2, y2 + yOffset2, "#64748b", "MCP-IP", realLengths[1]);
+        drawLink(x2, y2 + yOffset3, x3, y3 + yOffset3, "#94a3b8", "IP-Tip", realLengths[2]);
+
+        // --- Draw Tip-IP Forces ---
+        if (pL3_force > 0) {
+            ctx.globalAlpha = pL3_force;
+            drawForceArrow(x3, y3 + yOffset3, 0, 40, "#ef4444", `Load: ${forces.load}N`); 
+            drawForceArrow((x2+x3)/2, (y2+y3)/2 + yOffset3, 0, 30, "#0ea5e9", `W3`); 
+            drawForceArrow(x2, y2 + yOffset3, 0, -50, "#10b981", `R_IP: ${forces.r_ip.toFixed(2)}N`); 
+            drawMomentArc(x2, y2 + yOffset3, 30, false, `M_IP: ${moments.m_ip.toFixed(1)}`); 
+            ctx.globalAlpha = 1.0;
+        }
+
+        // --- Draw MCP-IP Forces ---
+        if (pL2_force > 0) {
+            ctx.globalAlpha = pL2_force;
+            drawForceArrow(x2, y2 + yOffset2, 0, 50, "#ef4444", `R_IP' (Action)`); 
+            drawMomentArc(x2, y2 + yOffset2, 30, true, ""); // Opposite Moment
+            drawForceArrow((x1+x2)/2, (y1+y2)/2 + yOffset2, 0, 30, "#0ea5e9", `W2`); 
+            drawForceArrow(x1, y1 + yOffset2, 0, -60, "#10b981", `R_MCP: ${forces.r_mcp.toFixed(2)}N`); 
+            drawMomentArc(x1, y1 + yOffset2, 40, false, `M_MCP: ${moments.m_mcp.toFixed(1)}`); 
+            ctx.globalAlpha = 1.0;
+        }
+
+        // --- Draw CMC-MCP Forces ---
+        if (pL1_force > 0) {
+            ctx.globalAlpha = pL1_force;
+            drawForceArrow(x1, y1 + yOffset1, 0, 60, "#ef4444", `R_MCP' (Action)`); 
+            drawMomentArc(x1, y1 + yOffset1, 40, true, ""); // Opposite Moment
+            drawForceArrow((x0+x1)/2, (y0+y1)/2 + yOffset1, 0, 30, "#0ea5e9", `W1`); 
+            drawForceArrow(x0, y0 + yOffset1, 0, -70, "#10b981", `R_CMC: ${forces.r_cmc.toFixed(2)}N`); 
+            drawMomentArc(x0, y0 + yOffset1, 50, false, `M_CMC: ${moments.m_cmc.toFixed(1)}`); 
+            ctx.globalAlpha = 1.0;
+        }
+    }
+
+    function drawLink(sx, sy, ex, ey, color, label, realLength) {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+        ctx.lineWidth = 16; 
+        ctx.lineCap = "round";
+        ctx.strokeStyle = color;
+        ctx.stroke();
+
+        // Joint nodes
+        ctx.beginPath();
+        ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+        ctx.arc(ex, ey, 6, 0, Math.PI * 2);
+        ctx.fillStyle = "#f8fafc";
+        ctx.fill();
+
+        // Text label indicating REAL mathematical length, not visual length
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "11px sans-serif";
+        ctx.textAlign = "center";
+        
+        // Offset text slightly above the line
+        const midX = (sx+ex)/2;
+        const midY = (sy+ey)/2;
+        const angle = Math.atan2(ey-sy, ex-sx);
+        
+        ctx.save();
+        ctx.translate(midX, midY);
+        ctx.rotate(angle);
+        ctx.fillText(`${label} (${realLength}cm)`, 0, -15);
+        ctx.restore();
+    }
+
+    function drawForceArrow(x, y, dx, dy, color, text) {
+        const headlen = 8;
+        const angle = Math.atan2(dy, dx);
+        
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + dx, y + dy);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x + dx, y + dy);
+        ctx.lineTo(x + dx - headlen * Math.cos(angle - Math.PI / 6), y + dy - headlen * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(x + dx - headlen * Math.cos(angle + Math.PI / 6), y + dy - headlen * Math.sin(angle + Math.PI / 6));
+        ctx.lineTo(x + dx, y + dy);
+        ctx.fillStyle = color;
+        ctx.fill();
+
+        if(text) {
+            ctx.fillStyle = color;
+            ctx.font = "bold 12px monospace";
+            ctx.textAlign = "left";
+            // Check if arrow points up or down to place text
+            if (dy > 0) {
+                ctx.fillText(text, x + dx + 8, y + dy + 10);
+            } else {
+                ctx.fillText(text, x + dx + 8, y + dy - 5);
+            }
+        }
+    }
+
+    function drawMomentArc(x, y, radius, isClockwise, text) {
+        ctx.beginPath();
+        // Start angle based on whether it's a reaction moment or action moment
+        const startAng = Math.PI * 1.1; 
+        const endAng = Math.PI * 1.9; 
+        
+        ctx.arc(x, y, radius, startAng, endAng, false);
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([4, 4]); 
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const tipX = x + radius * Math.cos(isClockwise ? endAng : startAng);
+        const tipY = y + radius * Math.sin(isClockwise ? endAng : startAng);
+        
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 4, 0, Math.PI*2);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fill();
+
+        if(text) {
+            ctx.fillStyle = "#f59e0b";
+            ctx.font = "bold 12px monospace";
+            ctx.textAlign = "right";
+            ctx.fillText(text, x - radius - 10, y - radius + 15);
+        }
+    }
+
+    setTimeout(resizeCanvas, 100);
+
+</script>
+</body>
+</html>
